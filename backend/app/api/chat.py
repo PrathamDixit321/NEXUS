@@ -10,6 +10,7 @@ from sqlalchemy import select, or_
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
+from app.core.rate_limit import rate_limit
 from app.db.database import get_db
 from app.models.auth import User
 from app.models.chat import ChatSession, ChatMessage
@@ -171,6 +172,7 @@ def delete_chat_session(
 def query_assistant(
     payload: ChatRequest,
     request: Request,
+    _: None = Depends(rate_limit("chat")),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ChatResponse:

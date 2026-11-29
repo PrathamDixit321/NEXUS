@@ -10,6 +10,7 @@ from sqlalchemy import Select, select, or_
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.rate_limit import rate_limit
 from app.db.database import get_db
 from app.api.auth import get_current_user
 from app.models.auth import User
@@ -22,6 +23,7 @@ from app.schemas.document import (
     PermissionGrant
 )
 from app.services.document_service import process_document_background
+from app.services.task_queue import enqueue_document_processing
 from app.services.auth_service import log_auth_event
 from app.services.access_control import (
     can_view_document,
@@ -163,6 +165,7 @@ async def upload_document(
     collection: str = Form("General"),
     classification: str = Form("INTERNAL"),
     default_access: str = Form("ORGANIZATION"),
+    _: None = Depends(rate_limit("upload")),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Document:
@@ -233,8 +236,10 @@ async def upload_document(
         user_agent=user_agt
     )
 
-    # Trigger background text extraction and chunking
-    background_tasks.add_task(process_document_background, document.id)
+    # Production deployments hand work to Redis/RQ. Local development keeps a
+    # no-service fallback, so uploading a file never silently leaves it stuck.
+    if not enqueue_document_processing(document.id):
+        background_tasks.add_task(process_document_background, document.id)
     
     return document
 

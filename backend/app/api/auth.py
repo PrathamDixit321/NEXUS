@@ -8,6 +8,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from app.core.security import get_password_hash, verify_password
+from app.core.rate_limit import rate_limit
 from app.db.database import get_db
 from app.models.auth import Role, User, Department, UserSession
 from app.schemas.auth import (
@@ -173,7 +174,12 @@ def register(request: Request, payload: UserRegisterRequest, db: Session = Depen
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(request: Request, payload: UserLoginRequest, db: Session = Depends(get_db)):
+def login(
+    request: Request,
+    payload: UserLoginRequest,
+    _: None = Depends(rate_limit("login")),
+    db: Session = Depends(get_db),
+):
     """Authenticates credentials and establishes a user session."""
     ip_addr = request.client.host if request.client else None
     user_agt = request.headers.get("user-agent")

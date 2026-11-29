@@ -4,7 +4,7 @@ Nexus is a full-stack enterprise AI platform for bringing company knowledge, AI-
 
 The project is designed as an AI/ML engineering portfolio application: it demonstrates modern frontend engineering, typed REST APIs, secure identity and access control, retrieval-augmented generation (RAG), AI agents, workflow automation, and deployment practices.
 
-> **Current status:** Frontend workspace foundation and FastAPI service foundation are complete. Pages currently use clearly labeled demo data; database, authentication, document intelligence, RAG, agents, and workflow execution are planned next.
+> **Current status:** The local application is fully connected: it includes authenticated workspace routes, role-aware document ingestion, local extraction and vector search, cited RAG chat, AI-agent simulations, operations dashboards, audit logs, and workflow automation. The remaining work is focused on production infrastructure, asynchronous workers, external integrations, and deployment hardening.
 
 ## Why Nexus?
 
@@ -48,11 +48,11 @@ flowchart TB
     API --> Audit["Audit logs and observability"]
 ```
 
-### How the finished system will work
+### How the system works locally
 
 1. A user signs in to the Next.js application.
 2. FastAPI validates the JWT and checks the user’s role and permissions.
-3. When a document is uploaded, the backend validates it, stores it, extracts text, creates chunks and embeddings, and records metadata.
+3. When a document is uploaded, the backend validates it, stores it locally, extracts PDF/DOCX/PPTX/XLSX text, creates chunks and embeddings, and records metadata.
 4. When a user asks a question, the RAG pipeline retrieves only the documents they are allowed to access.
 5. An LLM receives the relevant context and returns an answer with citations, or explicitly states when evidence is insufficient.
 6. AI agent and n8n workflow actions are logged for review, approval, and troubleshooting.
@@ -73,7 +73,7 @@ flowchart TB
 - **SQLAlchemy** and **Alembic** for relational data and migrations
 - **Pytest** and FastAPI’s test client for API verification
 
-### Planned platform services
+### Production platform services still to add
 
 - PostgreSQL for persistent relational data
 - Redis and background workers for queued work
@@ -127,7 +127,7 @@ NEXUS/
 - Python 3.11+
 - Git
 
-PostgreSQL and Docker are not required for the current frontend and API foundation. They will be required when the persistence phase begins.
+PostgreSQL and Docker are not required for local development: the application uses SQLite by default. They are recommended for production deployment.
 
 ### 1. Clone the repository
 
@@ -163,17 +163,34 @@ Copy-Item .env.example .env
 The API is then available at:
 
 - Health check: [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
+- Readiness check: [http://127.0.0.1:8000/ready](http://127.0.0.1:8000/ready)
+- Metrics: [http://127.0.0.1:8000/metrics](http://127.0.0.1:8000/metrics)
 - Interactive API documentation: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+
+### 4. Run the full local stack with Docker
+
+Docker Compose starts PostgreSQL, Redis, the API, a dedicated document-processing worker, and the Next.js app:
+
+```powershell
+docker compose up --build
+```
+
+Open [http://localhost:3000](http://localhost:3000). In this mode, uploads are queued in Redis and processed by the `worker` service. For local non-Docker development, Redis is optional and the API falls back to FastAPI background tasks.
+
+Before a production deployment, copy [`.env.example`](.env.example), set `NEXUS_APP_ENV=production`, and replace the example secret values with unique values of at least 32 characters. The API refuses production mode if development secrets, wildcard CORS, or wildcard trusted hosts are configured.
 
 ## Configuration
 
 The backend reads environment variables from `backend/.env`. Start from `backend/.env.example`:
 
 ```env
-APP_NAME=NexusAI API
+APP_NAME=Nexus API
 APP_VERSION=0.1.0
 DEBUG=true
-CORS_ORIGINS=http://localhost:3000
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+DATABASE_URL=sqlite:///./data/nexus.db
+UPLOAD_DIR=./data/uploads
+MAX_UPLOAD_SIZE_MB=50
 ```
 
 Never commit `.env`, database credentials, API keys, or JWT secrets. The root `.gitignore` excludes local environment files and dependency folders.
@@ -197,15 +214,16 @@ npm.cmd run build
 
 `npm.cmd run build` verifies the route tree, TypeScript, and production compilation.
 
+GitHub Actions runs backend tests, frontend lint/build, and Docker Compose validation on every pull request and push to `main`.
+
+The Docker deployment enables request limits for login, document upload, and chat. Development keeps these limits disabled by default; set `RATE_LIMIT_ENABLED=true` to exercise them locally.
+
 ## Development roadmap
 
-1. **Frontend experience** — refine the demo workspace, responsive behavior, empty/loading states, and interactive UI.
-2. **Data foundation** — Dockerized PostgreSQL, SQLAlchemy models, Alembic migrations, and seeded development data.
-3. **Identity and RBAC** — registration, login, JWT, role checks, and protected routes.
-4. **Document intelligence** — uploads, validation, storage, extraction, chunking, and metadata.
-5. **RAG and chat** — provider abstraction, retrieval, citations, conversations, and hallucination safeguards.
-6. **Agents and automation** — LangGraph tools, n8n webhooks, approval flows, and monitoring.
-7. **Production readiness** — Docker Compose, CI/CD, observability, security review, testing, and deployment.
+1. **Production persistence** — PostgreSQL provisioning, migration automation, backups, and retention policies.
+2. **Live AI integrations** — managed OpenAI/Gemini credentials, quotas, tracing, and production error handling.
+3. **External automation** — deployable n8n workflows, signed webhook verification, and approval notifications.
+4. **Production readiness** — CI/CD, observability, security review, load testing, and deployment.
 
 ## Security principles
 

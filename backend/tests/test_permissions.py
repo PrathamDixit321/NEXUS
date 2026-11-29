@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.db.database import SessionLocal
 from app.db.seed import seed_roles_and_permissions
+from app.core.config import get_settings
 from app.models.auth import User, Role, Department, Team, UserSession, AuditLog
 from app.models.document import Document, DocumentChunk, DocumentPermission
 
@@ -218,7 +219,7 @@ def test_enterprise_access_control_system() -> None:
             # ----------------------------------------------------
             # TEST 8: n8n integration using System API Key
             # ----------------------------------------------------
-            n8n_headers = {"x-api-key": "nexus_secret_service_api_key_123"}
+            n8n_headers = {"x-api-key": get_settings().system_api_key}
             list_n8n = client.get("/api/v1/documents", headers=n8n_headers)
             assert list_n8n.status_code == 200
             n8n_docs = [d["name"] for d in list_n8n.json()]

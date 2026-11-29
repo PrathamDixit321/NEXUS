@@ -1,8 +1,11 @@
 import json
 import logging
 from pathlib import Path
+
+from openpyxl import load_workbook
 import pypdf
 import docx
+from pptx import Presentation
 
 from app.core.config import get_settings
 from app.db.database import SessionLocal
@@ -18,16 +21,13 @@ def extract_text(filepath: Path, content_type: str) -> list[tuple[int, str]]:
     suffix = filepath.suffix.lower()
     if suffix == ".pdf" or "pdf" in content_type:
         return extract_text_from_pdf(filepath)
-    elif suffix in (".docx", ".doc") or "word" in content_type or "officedocument" in content_type:
+    if suffix == ".docx" or "word" in content_type:
         return extract_text_from_docx(filepath)
-    else:
-        # Fallback to simple file read
-        try:
-            text = filepath.read_text(encoding="utf-8", errors="ignore")
-            return [(1, text)]
-        except Exception as e:
-            logger.error(f"Unsupported file content/extension {suffix}: {e}")
-            raise ValueError(f"Unsupported file type: {suffix}")
+    if suffix == ".pptx" or "presentation" in content_type:
+        return extract_text_from_pptx(filepath)
+    if suffix == ".xlsx" or "spreadsheet" in content_type:
+        return extract_text_from_xlsx(filepath)
+    raise ValueError(f"Unsupported file type: {suffix}")
 
 
 def extract_text_from_pdf(filepath: Path) -> list[tuple[int, str]]:
@@ -54,6 +54,43 @@ def extract_text_from_docx(filepath: Path) -> list[tuple[int, str]]:
     except Exception as e:
         logger.error(f"Error parsing DOCX file {filepath}: {e}")
         raise RuntimeError(f"Error parsing DOCX: {e}")
+
+
+def extract_text_from_pptx(filepath: Path) -> list[tuple[int, str]]:
+    """Extract text-bearing shapes from each presentation slide."""
+    try:
+        presentation = Presentation(str(filepath))
+        pages: list[tuple[int, str]] = []
+        for index, slide in enumerate(presentation.slides, start=1):
+            text = "\n".join(
+                shape.text.strip()
+                for shape in slide.shapes
+                if getattr(shape, "has_text_frame", False) and shape.text.strip()
+            )
+            pages.append((index, text))
+        return pages
+    except Exception as error:
+        logger.error("Error parsing PPTX file %s: %s", filepath, error)
+        raise RuntimeError(f"Error parsing PPTX: {error}") from error
+
+
+def extract_text_from_xlsx(filepath: Path) -> list[tuple[int, str]]:
+    """Extract populated spreadsheet rows, retaining worksheet names as context."""
+    try:
+        workbook = load_workbook(filename=filepath, read_only=True, data_only=True)
+        pages: list[tuple[int, str]] = []
+        for index, worksheet in enumerate(workbook.worksheets, start=1):
+            rows = []
+            for row in worksheet.iter_rows(values_only=True):
+                values = [str(value).strip() for value in row if value is not None and str(value).strip()]
+                if values:
+                    rows.append(" | ".join(values))
+            pages.append((index, f"Worksheet: {worksheet.title}\n" + "\n".join(rows)))
+        workbook.close()
+        return pages
+    except Exception as error:
+        logger.error("Error parsing XLSX file %s: %s", filepath, error)
+        raise RuntimeError(f"Error parsing XLSX: {error}") from error
 
 
 def chunk_text(text: str, chunk_size: int = 1000, chunk_overlap: int = 200) -> list[str]:

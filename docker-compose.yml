@@ -16,20 +16,82 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    container_name: nexus-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   backend:
     build: ./backend
     container_name: nexus-backend
     environment:
       DATABASE_URL: postgresql://postgres:postgres@db:5432/nexus
-      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
-      DEBUG: "true"
+      APP_ENV: ${NEXUS_APP_ENV:-development}
+      CORS_ORIGINS: ${NEXUS_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      TRUSTED_HOSTS: ${NEXUS_TRUSTED_HOSTS:-localhost,127.0.0.1}
+      SECRET_KEY: ${NEXUS_SECRET_KEY:-nexus-development-only-secret-change-before-production}
+      SYSTEM_API_KEY: ${NEXUS_SYSTEM_API_KEY:-nexus-development-service-key-change-before-production}
+      DEBUG: "false"
+      TASK_QUEUE_ENABLED: "true"
+      REDIS_URL: redis://redis:6379/0
+      DOCUMENT_QUEUE_NAME: document-processing
+      RATE_LIMIT_ENABLED: "true"
     ports:
       - "8000:8000"
+    volumes:
+      - ./backend/data/uploads:/app/data/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  migrate:
+    build: ./backend
+    container_name: nexus-migrate
+    command: alembic upgrade head
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/nexus
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build: ./backend
+    container_name: nexus-worker
+    command: rq worker --url redis://redis:6379/0 document-processing
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/nexus
+      APP_ENV: ${NEXUS_APP_ENV:-development}
+      UPLOAD_DIR: ./data/uploads
+      TASK_QUEUE_ENABLED: "true"
+      REDIS_URL: redis://redis:6379/0
+      DOCUMENT_QUEUE_NAME: document-processing
+      SECRET_KEY: ${NEXUS_SECRET_KEY:-nexus-development-only-secret-change-before-production}
+      SYSTEM_API_KEY: ${NEXUS_SYSTEM_API_KEY:-nexus-development-service-key-change-before-production}
     volumes:
       - ./backend/data/uploads:/app/data/uploads
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   frontend:
     build: ./frontend
@@ -39,7 +101,9 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   pgdata:
+  redisdata:

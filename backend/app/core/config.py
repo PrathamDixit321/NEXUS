@@ -3,7 +3,12 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+DEVELOPMENT_SECRET_KEY = "nexus-development-only-secret-change-before-production"
+DEVELOPMENT_SYSTEM_API_KEY = "nexus-development-service-key-change-before-production"
 
 
 class Settings(BaseSettings):
@@ -11,8 +16,10 @@ class Settings(BaseSettings):
 
     app_name: str = "Nexus API"
     app_version: str = "0.1.0"
+    app_env: str = "development"
     debug: bool = False
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    trusted_hosts: str = "localhost,127.0.0.1"
     database_url: str = "sqlite:///./data/nexus.db"
     upload_dir: str = "./data/uploads"
     max_upload_size_mb: int = 50
@@ -20,17 +27,30 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None
 
     # JWT Authentication Security Settings
-    secret_key: str = "39fbc8b609c13b35ebde214b7e923e4c41ef5e6b1897c8d91c13d8097b6a12df"  # Generate random key in prod
+    secret_key: str = DEVELOPMENT_SECRET_KEY
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
-    system_api_key: str = "nexus_secret_service_api_key_123"
+    system_api_key: str = DEVELOPMENT_SYSTEM_API_KEY
 
     # Production Vector Database Configuration (Supports 'sqlite' or 'qdrant')
     vector_store_type: str = "sqlite"
     qdrant_url: str = "http://localhost:6333"
     qdrant_api_key: str | None = None
     qdrant_collection_name: str = "nexus_knowledge"
+
+    # Optional Redis/RQ processing for slow document extraction and indexing.
+    # Kept off locally so `uvicorn` remains self-contained during development.
+    task_queue_enabled: bool = False
+    redis_url: str = "redis://localhost:6379/0"
+    document_queue_name: str = "document-processing"
+
+    # Request throttling is enabled by the container deployment. It defaults
+    # off locally to keep the test and developer feedback loops frictionless.
+    rate_limit_enabled: bool = False
+    rate_limit_login_per_minute: int = 10
+    rate_limit_upload_per_minute: int = 20
+    rate_limit_chat_per_minute: int = 60
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -42,6 +62,32 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         """Return configured CORS origins as a cleaned list."""
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def trusted_host_list(self) -> list[str]:
+        """Return configured host names accepted by production HTTP middleware."""
+        return [host.strip() for host in self.trusted_hosts.split(",") if host.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.lower() in {"production", "prod"}
+
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> "Settings":
+        """Reject unsafe configuration before a production process starts."""
+        if not self.is_production:
+            return self
+        if self.debug:
+            raise ValueError("DEBUG must be false in production")
+        if self.secret_key == DEVELOPMENT_SECRET_KEY or len(self.secret_key) < 32:
+            raise ValueError("SECRET_KEY must be a unique value of at least 32 characters in production")
+        if self.system_api_key == DEVELOPMENT_SYSTEM_API_KEY or len(self.system_api_key) < 32:
+            raise ValueError("SYSTEM_API_KEY must be a unique value of at least 32 characters in production")
+        if "*" in self.cors_origin_list:
+            raise ValueError("CORS_ORIGINS cannot allow every origin in production")
+        if not self.trusted_host_list or "*" in self.trusted_host_list:
+            raise ValueError("TRUSTED_HOSTS must be an explicit allowlist in production")
+        return self
 
     @property
     def storage_path(self) -> Path:

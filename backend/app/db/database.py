@@ -15,7 +15,11 @@ if database_url.drivername.startswith("sqlite") and database_url.database and da
     Path(database_url.database).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
 connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
 engine = create_engine(settings.database_url, connect_args=connect_args)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+# Keep request-scoped model attributes available after audit/session commits.
+# API handlers frequently write an audit record after authenticating a user; the
+# default SQLAlchemy expiration causes another database read for that same user
+# and made the login flow fragile when a long-lived request was in progress.
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
 
 
 class Base(DeclarativeBase):
