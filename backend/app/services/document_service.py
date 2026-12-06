@@ -7,15 +7,12 @@ import pypdf
 import docx
 from pptx import Presentation
 
-from app.core.config import get_settings
 from app.db.database import SessionLocal
 from app.models.document import Document, DocumentChunk
 from app.services.ai_service import get_embedding
+from app.services.storage import get_storage
 
 logger = logging.getLogger("nexusai.document_service")
-settings = get_settings()
-
-
 def extract_text(filepath: Path, content_type: str) -> list[tuple[int, str]]:
     """Extract page-by-page text from supported file types."""
     suffix = filepath.suffix.lower()
@@ -168,11 +165,9 @@ def process_document_background(document_id: str) -> None:
             return
 
         try:
-            filepath = settings.storage_path / document.storage_key
-            if not filepath.exists():
-                raise FileNotFoundError(f"File not found on disk: {filepath}")
-
-            extracted_pages = extract_text(filepath, document.content_type)
+            suffix = Path(document.storage_key).suffix
+            with get_storage().materialize(document.storage_key, suffix) as filepath:
+                extracted_pages = extract_text(filepath, document.content_type)
             
             db_chunks = []
             chunk_idx = 0

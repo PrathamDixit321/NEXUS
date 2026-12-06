@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/nexus.db"
     upload_dir: str = "./data/uploads"
     max_upload_size_mb: int = 50
+    storage_backend: str = "local"
+    supabase_url: str | None = None
+    supabase_service_role_key: str | None = None
+    supabase_storage_bucket: str = "documents"
     gemini_api_key: str | None = None
     openai_api_key: str | None = None
 
@@ -75,6 +79,10 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_production_settings(self) -> "Settings":
         """Reject unsafe configuration before a production process starts."""
+        if self.storage_backend not in {"local", "supabase"}:
+            raise ValueError("STORAGE_BACKEND must be either 'local' or 'supabase'")
+        if self.storage_backend == "supabase" and (not self.supabase_url or not self.supabase_service_role_key):
+            raise ValueError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required for Supabase Storage")
         if not self.is_production:
             return self
         if self.debug:

@@ -5,7 +5,7 @@ from uuid import uuid4
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy import Select, select, or_
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,7 @@ from app.schemas.document import (
 )
 from app.services.document_service import process_document_background
 from app.services.task_queue import enqueue_document_processing
+from app.services.storage import StorageError, get_storage
 from app.services.auth_service import log_auth_event
 from app.services.access_control import (
     can_view_document,
@@ -202,9 +203,11 @@ async def upload_document(
     if len(payload) > maximum_size:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=f"Files must be {settings.max_upload_size_mb} MB or smaller")
 
-    settings.storage_path.mkdir(parents=True, exist_ok=True)
     storage_key = f"{uuid4()}{extension}"
-    (settings.storage_path / storage_key).write_bytes(payload)
+    try:
+        get_storage().put(storage_key, payload, file.content_type or "application/octet-stream")
+    except StorageError as error:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)) from error
     
     document = Document(
         name=filename,
@@ -273,9 +276,10 @@ def download_document(
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
         
-    filepath = settings.storage_path / document.storage_key
-    if not filepath.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document storage file not found on disk")
+    try:
+        payload = get_storage().get(document.storage_key)
+    except StorageError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
         
     log_auth_event(
         db=db,
@@ -289,10 +293,10 @@ def download_document(
         user_agent=user_agt
     )
 
-    return FileResponse(
-        path=filepath,
+    return Response(
+        content=payload,
         media_type=document.content_type,
-        filename=document.name
+        headers={"Content-Disposition": f'attachment; filename="{document.name}"'},
     )
 
 

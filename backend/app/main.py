@@ -16,6 +16,7 @@ from app.db.database import get_db
 from app.core.config import get_settings
 from app.core.logging import configure_application_logging, request_id_context
 from app.core.metrics import request_metrics
+from app.services.storage import get_storage
 from app.api.documents import router as documents_router
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
@@ -124,11 +125,7 @@ def health_check(
     # 2. Check storage path write access
     storage_status = "unhealthy"
     try:
-        storage_path = settings.storage_path
-        storage_path.mkdir(parents=True, exist_ok=True)
-        temp_file = storage_path / ".healthcheck"
-        temp_file.write_text("ok", encoding="utf-8")
-        temp_file.unlink()
+        get_storage().check()
         storage_status = "healthy"
     except Exception as e:
         logger.error(f"Storage path health probe failed: {e}")

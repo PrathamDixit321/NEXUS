@@ -179,6 +179,8 @@ Open [http://localhost:3000](http://localhost:3000). In this mode, uploads are q
 
 Before a production deployment, copy [`.env.example`](.env.example), set `NEXUS_APP_ENV=production`, and replace the example secret values with unique values of at least 32 characters. The API refuses production mode if development secrets, wildcard CORS, or wildcard trusted hosts are configured.
 
+For Supabase Postgres and Storage setup, follow [the deployment guide](docs/deploy-supabase.md).
+
 ## Configuration
 
 The backend reads environment variables from `backend/.env`. Start from `backend/.env.example`:
